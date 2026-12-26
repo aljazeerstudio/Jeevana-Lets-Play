@@ -2,25 +2,36 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "Let's Play Hono Backend",
+  "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "tsx --test src/lib/facilities.test.ts",
+    "import:facilities": "node scripts/import-facilities-csv.mjs",
+    "seed:trainers": "node scripts/seed-trainers.mjs",
+    "seed:players": "node scripts/seed-players.mjs",
+    "seed:player-images": "node scripts/seed-player-images.mjs",
+    "seed:trainer-images": "node scripts/seed-trainer-images.mjs",
+    "migrate:trainers": "node scripts/migrate-trainers-players.mjs",
+    "verify:trainer-player-seeds": "node scripts/verify-trainer-player-seeds.mjs",
+    "test:trainer-replies": "node scripts/test-trainer-replies.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "module",
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "dotenv": "^18.0.10",
     "firebase-admin": "^14.7.0",
     "hono": "^5.0.5",
+    "nodemailer": "^11.1.0",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
