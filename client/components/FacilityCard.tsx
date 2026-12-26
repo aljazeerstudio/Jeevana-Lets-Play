@@ -68,6 +68,7 @@ export function FacilityCard({ facility, kind, cardIndex = 0, onBook, onDirectio
             gymImages.length ? (
               <>
                 {gymImages.map((src, index) => (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img key={src} src={src} alt={index === activeGymIndex ? `${facility.name} photo` : ""} aria-hidden={index !== activeGymIndex} loading="lazy" onError={() => markPhotoFailed(src)} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${index === activeGymIndex ? "opacity-100" : "opacity-0"}`} />
                 ))}
                 {gymImages.length > 1 && (
@@ -88,6 +89,7 @@ export function FacilityCard({ facility, kind, cardIndex = 0, onBook, onDirectio
               </>
             ) : <div className="flex h-full items-center justify-center" style={{ background: `radial-gradient(circle at 24% 18%, ${config.accentSoft}, transparent 58%), linear-gradient(135deg, #231423, #150A15)` }}><FacilityKindIcon kind={kind} className="h-14 w-14" /></div>
           ) : courtImageSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
             <img src={courtImageSrc} alt={`${facility.name} photo`} loading="lazy" onError={() => markPhotoFailed(courtImageSrc)} className="h-full w-full object-cover transition duration-500" />
           ) : (
             <div className="flex h-full items-center justify-center" style={{ background: `radial-gradient(circle at 24% 18%, ${config.accentSoft}, transparent 58%), linear-gradient(135deg, #231423, #150A15)` }}><FacilityKindIcon kind={kind} className="h-14 w-14" /></div>

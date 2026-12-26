@@ -52,10 +52,10 @@ export default function ProfilePage() {
         const result = await response.json();
         if (!response.ok && response.status !== 404) throw new Error(result?.message || "Unable to load your profile.");
         if (!cancelled) {
-          const loaded = result?.user ? { ...result.user, profile_picture: result.user.profile_picture || null } : {
+          const loaded = result?.user ? { ...result.user, profile_picture: result.user.profile_picture || user.photoURL } : {
             username: user.displayName || "", email: user.email, phone_number: user.phoneNumber,
             occupation: "", favourite_sport: "", location: "", gender: "", marital_status: "",
-            profile_picture: null,
+            profile_picture: user.photoURL,
           };
           setProfile(loaded);
           setSavedSnapshot(loaded);
@@ -119,8 +119,11 @@ export default function ProfilePage() {
       {loading ? <p className="mt-8 text-base text-[#EDCAEB]/70">Loading profile…</p> : profile ? <>
         <section className="mt-7">
           <div className="flex flex-wrap items-center gap-5 border-b border-[#D585D0]/15 pb-6">
-            <button type="button" disabled={!isEditing} onClick={() => photoInput.current?.click()} aria-label="Change profile photo" className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D585D0]/40 bg-gradient-to-br from-[#AE42AD] via-[#792B75] to-[#351235] text-3xl font-bold text-[#F7EDF7] shadow-[0_0_0_4px_rgba(174,66,173,0.12)] disabled:cursor-default">
-              {profile.profile_picture ? <img src={profile.profile_picture} alt="Profile" className="size-full object-cover" /> : (name.trim()[0] || "P").toUpperCase()}
+            <button type="button" disabled={!isEditing} onClick={() => photoInput.current?.click()} aria-label="Change profile photo" className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D585D0]/40 bg-[#AE42AD]/20 text-3xl font-bold text-[#F7EDF7] disabled:cursor-default">
+              {profile.profile_picture ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={profile.profile_picture} alt="Profile" className="size-full object-cover" />
+              ) : (name.trim()[0] || "P").toUpperCase()}
             </button>
             <input ref={photoInput} type="file" accept="image/*" className="hidden" onChange={(event) => { void choosePhoto(event.target.files?.[0]); event.currentTarget.value = ""; }} />
             <div><h2 className="text-xl font-semibold text-[#F7EDF7]">{name || "Set your username"}</h2><p className="mt-1 text-base text-[#EDCAEB]/60">{profile.email || profile.phone_number || "Let’s Play member"}</p>{isEditing && <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={() => photoInput.current?.click()}>Update photo</Button>{profile.profile_picture && <Button variant="ghost" onClick={() => update("profile_picture", "")} className="text-[#FFC3CB] hover:bg-[#FF8F9E]/10 hover:text-[#FFC3CB]">Remove photo</Button>}</div>}</div>
