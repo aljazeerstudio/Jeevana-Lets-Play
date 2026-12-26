@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,10 +10,16 @@ import {
   signInWithPopup,
   signInWithPhoneNumber,
   sendPasswordResetEmail,
-  type User,
+  onAuthStateChanged,
+  signOut,
   type ConfirmationResult,
 } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { clearAuthSessionMarker, markNewLoginSession, truncateForwardHistory } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { AuthPhotoBackground } from "@/components/AuthPhotoBackground";
+import { Eye, EyeOff, Smartphone } from "lucide-react";
 
 function getErrorMessage(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
@@ -39,6 +45,46 @@ export default function LoginPage() {
   const [success, setSuccess] = useState("");
 
   const recaptcha = useRef<RecaptchaVerifier | null>(null);
+  const loadingRef = useRef(false);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  // Safety: landing on the login page with an existing session ends that
+  // session, so browser Back to here + Forward cannot re-enter the app
+  // without logging in again. A sign-in already in progress on this page
+  // (loading=true: email/Google/phone handlers set it before authenticating)
+  // is never interrupted.
+  useEffect(() => {
+    // Reaching the login page is the session boundary: drop every forward
+    // history entry so Chrome's Forward button is disabled and no cached
+    // app page can be restored (no flash of the previous session).
+    truncateForwardHistory();
+
+    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (user) => {
+      if (user && !loadingRef.current) {
+        clearAuthSessionMarker();
+        void signOut(getFirebaseAuth()).catch(() => undefined);
+      }
+    });
+
+    // Bfcache restores of this page (Back button) don't re-fire the auth
+    // listener above — end the session here too.
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted && getFirebaseAuth().currentUser && !loadingRef.current) {
+        truncateForwardHistory();
+        clearAuthSessionMarker();
+        void signOut(getFirebaseAuth()).catch(() => undefined);
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
 
   // EMAIL AND PASSWORD LOGIN
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
@@ -48,8 +94,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
-      router.push("/welcome");
+      const credential = await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
+      await credential.user.getIdToken().catch(() => undefined);
+      markNewLoginSession(credential.user.uid);
+      router.push("/intro");
     } catch (err) {
       setError(getErrorMessage(err, "Unable to login."));
     } finally {
@@ -64,8 +112,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider());
-      router.push("/welcome");
+      const credential = await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider());
+      await credential.user.getIdToken().catch(() => undefined);
+      markNewLoginSession(credential.user.uid);
+      router.push("/intro");
     } catch (err) {
       setError(getErrorMessage(err, "Google login failed."));
     } finally {
@@ -78,12 +128,16 @@ export default function LoginPage() {
     setError("");
     setSuccess("");
 
-    const formattedPhone = phone.trim();
+    const phoneDigits = phone.replace(/\D/g, "");
 
-    if (!/^\+[1-9]\d{7,14}$/.test(formattedPhone)) {
-      setError("Enter a valid phone number with country code. Example: +919876543210");
+    if (!/^\d{10}$/.test(phoneDigits)) {
+      setError("Enter a 10-digit phone number.");
       return;
     }
+
+    // Firebase requires E.164. Users enter their Indian 10-digit number only;
+    // the country code is added for the Firebase request.
+    const firebasePhoneNumber = `+91${phoneDigits}`;
 
     setLoading(true);
 
@@ -98,7 +152,7 @@ export default function LoginPage() {
 
       const result = await signInWithPhoneNumber(
         auth,
-        formattedPhone,
+        firebasePhoneNumber,
         recaptcha.current
       );
 
@@ -127,10 +181,14 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await confirmation.confirm(otp);
-      router.push("/welcome");
-    } catch {
-      setError("Invalid or expired OTP. Please try again.");
+      const credential = await confirmation.confirm(otp);
+      // Warm the ID token now so the intro's first authenticated calls
+      // don't stall on a cold token for freshly phone-signed-in users.
+      await credential.user.getIdToken().catch(() => undefined);
+      markNewLoginSession(credential.user.uid);
+      router.push("/intro");
+    } catch (err) {
+      setError(getErrorMessage(err, "Invalid or expired OTP. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -160,64 +218,50 @@ export default function LoginPage() {
 
   // COMMON STYLES
   const inputStyle =
-    "w-full rounded-xl border border-[#D585D0]/25 bg-[#120712]/50 px-4 py-3 text-[#F7EDF7] outline-none transition duration-300 placeholder:text-[#EDCAEB]/40 focus:border-[#AE42AD] focus:bg-[#241524]/80 focus:ring-2 focus:ring-[#AE42AD]/20";
+    "w-full rounded-xl border border-[#D585D0]/25 bg-[#120712]/50 px-4 py-3 text-[#F7EDF7] outline-none transition duration-300 placeholder:text-[#EDCAEB]/40 focus:border-[#AE42AD] focus:bg-[#241524]/80 focus:ring-2 focus:ring-[#AE42AD]/20 lg:py-2.5";
 
   const primaryButton =
-    "w-full rounded-xl bg-[#9D3495] py-3 font-semibold text-[#F7EDF7] shadow-lg shadow-[#9D3495]/20 transition duration-300 hover:-translate-y-0.5 hover:bg-[#CA63C3] hover:shadow-[#CA63C3]/20 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50";
+    "w-full rounded-xl bg-[#9D3495] py-3 text-sm font-semibold text-[#F7EDF7] shadow-lg shadow-[#9D3495]/20 transition duration-300 hover:-translate-y-0.5 hover:bg-[#CA63C3] hover:shadow-[#CA63C3]/20 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 lg:py-2.5";
 
   return (
-    <main className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-[#120712] px-4 py-10">
+    <main className="relative isolate flex min-h-dvh items-center justify-center overflow-x-hidden overflow-y-auto bg-[#120712] px-4 py-6 sm:py-8 lg:h-dvh lg:overflow-hidden lg:py-3">
 
-      {/* BACKGROUND VIDEO */}
-      <video
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="auto"
-        className="fixed inset-0 -z-20 h-full w-full object-cover"
-      >
-        <source
-          src="/videos/auth-background.mp4"
-          type="video/mp4"
-        />
-      </video>
-
-      {/* DARK PURPLE OVERLAY */}
-      <div className="fixed inset-0 -z-10 bg-[#120712]/55" />
+      <AuthPhotoBackground />
 
       {/* LOGIN CARD */}
-      <section className="w-full max-w-md rounded-3xl border border-[#D585D0]/25 bg-[#1B101B]/65 p-7 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-10">
+      <section className="my-auto w-full max-w-md rounded-3xl border border-[#D585D0]/25 bg-[#1B101B]/70 p-6 shadow-2xl shadow-black/40 backdrop-blur-xl sm:p-8 lg:p-7">
 
         {/* BRAND */}
-        <div className="mb-8 text-center">
+        <div className="mb-6 text-center lg:mb-5">
 
-          <h1 className="text-3xl font-bold tracking-wide text-[#F7EDF7]">
+          <h1 className="text-3xl font-bold tracking-wide text-[#F7EDF7] lg:text-[1.75rem]">
           {"LET'S PLAY"}
           </h1>
 
-          <p className="mt-2 text-sm text-[#EDCAEB]/75">
+          <p className="mt-1.5 text-sm text-[#EDCAEB]/75 lg:text-xs">
             Welcome back! Login to continue.
           </p>
 
         </div>
 
         {/* GOOGLE LOGIN */}
-        <button
+        <Button
+          variant="outline"
           type="button"
           onClick={handleGoogleLogin}
           disabled={loading}
-          className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#D585D0]/30 bg-[#241524]/70 py-3 font-semibold text-[#F7EDF7] shadow-lg shadow-black/10 transition duration-300 hover:-translate-y-0.5 hover:border-[#D585D0]/60 hover:bg-[#351235]/80 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#D585D0]/30 bg-[#241524]/70 py-3 text-sm font-semibold text-[#F7EDF7] shadow-lg shadow-black/10 transition duration-300 hover:-translate-y-0.5 hover:border-[#D585D0]/60 hover:bg-[#351235]/80 disabled:opacity-50 lg:py-2.5"
         >
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F7EDF7] text-sm font-bold text-[#9D3495]">
             G
           </span>
 
           Continue with Google
-        </button>
+        </Button>
 
         {/* PHONE LOGIN */}
-        <button
+        <Button
+          variant="outline"
           type="button"
           onClick={() => {
             setPhoneMode(!phoneMode);
@@ -228,53 +272,43 @@ export default function LoginPage() {
             setSuccess("");
           }}
           disabled={loading}
-          className="mt-3 flex w-full items-center justify-center gap-3 rounded-xl border border-[#AE42AD]/40 bg-[#351235]/60 py-3 font-semibold text-[#F7EDF7] transition duration-300 hover:-translate-y-0.5 hover:border-[#D585D0]/70 hover:bg-[#351235] disabled:opacity-50"
+          className="mt-3 flex w-full items-center justify-center gap-3 rounded-xl border border-[#AE42AD]/40 bg-[#351235]/60 py-3 text-sm font-semibold text-[#F7EDF7] transition duration-300 hover:-translate-y-0.5 hover:border-[#D585D0]/70 hover:bg-[#351235] disabled:opacity-50 lg:py-2.5"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <rect x="5" y="2" width="14" height="20" rx="2" />
-            <path d="M12 18h.01" />
-          </svg>
+          <Smartphone className="size-5" />
 
           Continue with Phone Number
-        </button>
+        </Button>
 
         {/* PHONE OTP SECTION */}
         {phoneMode && (
-          <div className="mt-5 space-y-3 rounded-xl border border-[#D585D0]/20 bg-[#120712]/40 p-4">
+          <div className="mt-5 space-y-3 rounded-xl border border-[#D585D0]/20 bg-[#120712]/40 p-4 lg:mt-3 lg:space-y-2 lg:p-3">
 
-            <h2 className="text-center font-semibold text-[#F7EDF7]">
+            <h2 className="text-center text-sm font-semibold text-[#F7EDF7] lg:text-[13px]">
               {otpSent ? "Verify Your Phone Number" : "Phone Verification"}
             </h2>
 
             {!otpSent ? (
               <>
-                <input
+                <Input
                   type="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91XXXXXXXXXX"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={10}
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="10-digit phone number"
                   className={inputStyle}
                   disabled={loading}
                 />
 
-                <button
+                <Button
                   type="button"
                   onClick={handleSendOTP}
                   disabled={loading}
                   className={primaryButton}
                 >
                   {loading ? "Sending OTP..." : "Send OTP"}
-                </button>
+                </Button>
               </>
             ) : (
               <>
@@ -282,7 +316,7 @@ export default function LoginPage() {
                   Enter the 6-digit verification code sent to your phone.
                 </p>
 
-                <input
+                <Input
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
@@ -296,16 +330,17 @@ export default function LoginPage() {
                   disabled={loading}
                 />
 
-                <button
+                <Button
                   type="button"
                   onClick={handleVerifyOTP}
                   disabled={loading || otp.length !== 6}
                   className={primaryButton}
                 >
                   {loading ? "Verifying..." : "Verify & Login"}
-                </button>
+                </Button>
 
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   onClick={() => {
                     setOtpSent(false);
@@ -314,10 +349,10 @@ export default function LoginPage() {
                     setError("");
                     setSuccess("");
                   }}
-                  className="w-full text-sm text-[#D585D0] hover:text-[#CA63C3]"
+                  className="w-full text-sm text-[#D585D0] hover:text-[#CA63C3] lg:text-xs"
                 >
                   Change phone number
-                </button>
+                </Button>
               </>
             )}
 
@@ -325,11 +360,11 @@ export default function LoginPage() {
         )}
 
         {/* DIVIDER */}
-        <div className="my-6 flex items-center gap-3">
+        <div className="my-6 flex items-center gap-3 lg:my-4">
 
           <div className="h-px flex-1 bg-[#D585D0]/25" />
 
-          <span className="text-xs font-medium tracking-wider text-[#EDCAEB]/60">
+          <span className="text-xs font-medium tracking-wider text-[#EDCAEB]/60 lg:text-[10px]">
             OR CONTINUE WITH EMAIL
           </span>
 
@@ -338,14 +373,14 @@ export default function LoginPage() {
         </div>
 
         {/* EMAIL AND PASSWORD LOGIN */}
-        <form onSubmit={handleLogin} className="space-y-5">
+        <form onSubmit={handleLogin} className="space-y-5 lg:space-y-3">
 
           <div>
-            <label className="mb-2 block text-sm font-medium text-[#EDCAEB]">
+            <label className="mb-2 block text-sm font-medium text-[#EDCAEB] lg:mb-1 lg:text-xs">
               Email Address
             </label>
 
-            <input
+            <Input
               type="email"
               placeholder="Enter your email"
               value={email}
@@ -358,13 +393,13 @@ export default function LoginPage() {
 
           <div>
 
-            <label className="mb-2 block text-sm font-medium text-[#EDCAEB]">
+            <label className="mb-2 block text-sm font-medium text-[#EDCAEB] lg:mb-1 lg:text-xs">
               Password
             </label>
 
             <div className="relative">
 
-              <input
+              <Input
                 type={showPassword ? "text" : "password"}
                 placeholder="Enter your password"
                 value={password}
@@ -374,13 +409,15 @@ export default function LoginPage() {
                 className={`${inputStyle} pr-16`}
               />
 
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-medium text-[#D585D0] transition hover:text-[#CA63C3]"
               >
-                {showPassword ? "Hide" : "Show"}
-              </button>
+                {showPassword ? <><EyeOff className="size-4" />Hide</> : <><Eye className="size-4" />Show</>}
+              </Button>
 
             </div>
 
@@ -389,25 +426,27 @@ export default function LoginPage() {
           {/* FORGOT PASSWORD */}
           <div className="text-right">
 
-            <button
+            <Button
+              variant="ghost"
+              size="sm"
               type="button"
               onClick={handleForgotPassword}
               disabled={loading}
-              className="text-sm text-[#D585D0] transition hover:text-[#CA63C3]"
+              className="text-sm text-[#D585D0] transition hover:text-[#CA63C3] lg:text-xs"
             >
               Forgot password?
-            </button>
+            </Button>
 
           </div>
 
           {/* LOGIN BUTTON */}
-          <button
+          <Button
             type="submit"
             disabled={loading}
             className={primaryButton}
           >
             {loading ? "Logging in..." : "Login"}
-          </button>
+          </Button>
 
         </form>
 
@@ -415,7 +454,7 @@ export default function LoginPage() {
         {error && (
           <p
             aria-live="polite"
-            className="mt-4 break-word rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+            className="mt-4 break-word rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-sm text-red-300 lg:mt-3 lg:py-1.5 lg:text-xs"
           >
             {error}
           </p>
@@ -425,14 +464,14 @@ export default function LoginPage() {
         {success && (
           <p
             aria-live="polite"
-            className="mt-4 break-word rounded-lg border border-[#AE42AD]/30 bg-[#AE42AD]/10 px-3 py-2 text-sm text-[#D585D0]"
+            className="mt-4 break-word rounded-lg border border-[#AE42AD]/30 bg-[#AE42AD]/10 px-3 py-2 text-sm text-[#D585D0] lg:mt-3 lg:py-1.5 lg:text-xs"
           >
             {success}
           </p>
         )}
 
         {/* REGISTER LINK */}
-        <p className="mt-7 text-center text-sm text-[#EDCAEB]/70">
+        <p className="mt-7 text-center text-sm text-[#EDCAEB]/70 lg:mt-4 lg:text-xs">
 
          {"Don't have an account?"}{" "}
 

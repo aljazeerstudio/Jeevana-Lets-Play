@@ -1,8 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #120712;
+  --foreground: #f7edf7;
+  --surface: #1b101b;
+  --surface-raised: #211522;
+  --brand: #ae42ad;
+  --brand-highlight: #d585d0;
+  --muted-foreground: #edcaeb;
+  --control-border: rgba(213, 133, 208, 0.2);
+  --radius-control: 0.75rem;
 }
 
 @theme inline {
@@ -10,17 +17,71 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-display: var(--font-serif-display);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), sans-serif;
+}
+
+html, body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.app-toast {
+  border: 1px solid rgba(213, 133, 208, 0.42) !important;
+  border-radius: 1rem !important;
+  background: #1b101b !important;
+  color: #f7edf7 !important;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55) !important;
+}
+
+.Toastify__progress-bar--success { background: #7de3a1 !important; }
+
+.ui-pop-in[data-state="open"] {
+  animation: ui-pop-in 130ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.ui-dialog-overlay[data-state="open"] { animation: ui-overlay-in 160ms ease-out both; }
+.ui-dialog-content[data-state="open"] { animation: ui-dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes ui-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(0.99); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+@keyframes ui-pop-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes facility-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.facility-modal-enter {
+  animation: facility-modal-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .facility-modal-enter,
+  .ui-pop-in,
+  .ui-dialog-overlay,
+  .ui-dialog-content {
+    animation: none;
+  }
 }
